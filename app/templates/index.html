@@ -336,9 +336,16 @@
                     <span style="font-size:0.75rem;color:var(--text-secondary);" id="video-source-label">Source: N/A</span>
                 </div>
                 <div class="video-container">
-                    <video id="dashboard-video" class="video-player" controls autoplay loop muted>
-                        <source src="/video" type="video/mp4">
+                    <video id="dashboard-video" class="video-player" controls loop muted playsinline preload="auto">
+                        <!-- src set dynamically by JS to avoid broken redirects on Vercel -->
                     </video>
+                    <div id="video-loading" class="video-overlay">
+                        <i class="fa-solid fa-spinner fa-spin video-overlay-icon" style="color:var(--purplle-accent);"></i>
+                        <div>
+                            <h3 style="margin-bottom:0.5rem;">Loading CCTV Feed...</h3>
+                            <p style="font-size:0.8rem;color:var(--text-secondary);">Connecting to video source</p>
+                        </div>
+                    </div>
                     <div id="video-fallback" class="video-overlay" style="display:none;">
                         <i class="fa-solid fa-cloud video-overlay-icon" style="color:var(--purplle-accent);"></i>
                         <div>
@@ -468,24 +475,55 @@
 
                 const videoEl = document.getElementById("dashboard-video");
                 const fallback = document.getElementById("video-fallback");
+                const loadingOverlay = document.getElementById("video-loading");
                 const srcLabel = document.getElementById("video-source-label");
                 if (health.video_exists && health.video_url) {
-                    // Set video src directly to avoid 302 redirects which break
-                    // the <video> element's HTTP Range (206) streaming requirements.
-                    const currentSrc = videoEl.querySelector("source");
-                    if (currentSrc && currentSrc.getAttribute("src") !== health.video_url) {
-                        currentSrc.setAttribute("src", health.video_url);
-                        videoEl.load();  // Reload with new source
+                    // Set video src directly — never use /video endpoint redirect
+                    // because <video> elements need HTTP Range (206) for streaming
+                    // and serverless redirects break this.
+                    const currentSrc = videoEl.getAttribute("src");
+                    if (currentSrc !== health.video_url) {
+                        videoEl.setAttribute("src", health.video_url);
+                        videoEl.load();
                     }
-                    videoEl.style.display = "block"; fallback.style.display = "none";
+                    // Auto-play once enough data is buffered
+                    videoEl.addEventListener("canplay", function onCanPlay() {
+                        videoEl.removeEventListener("canplay", onCanPlay);
+                        if (loadingOverlay) loadingOverlay.style.display = "none";
+                        videoEl.play().catch(() => {});
+                    }, { once: true });
+                    // Handle load errors gracefully
+                    videoEl.addEventListener("error", function onError() {
+                        videoEl.removeEventListener("error", onError);
+                        if (loadingOverlay) loadingOverlay.style.display = "none";
+                        // Try the /video endpoint as last resort (works for local)
+                        if (!videoEl.getAttribute("src").includes("/video")) {
+                            videoEl.setAttribute("src", "/video");
+                            videoEl.load();
+                        }
+                    }, { once: true });
+                    videoEl.style.display = "block";
+                    fallback.style.display = "none";
                     srcLabel.innerText = "Source: CAM 1.mp4";
                 }
                 else if (health.video_exists) {
-                    // Fallback: video exists but no direct URL provided (shouldn't happen)
-                    videoEl.style.display = "block"; fallback.style.display = "none";
+                    // Local mode: use /video endpoint directly (no redirect issue)
+                    videoEl.setAttribute("src", "/video");
+                    videoEl.load();
+                    videoEl.addEventListener("canplay", function() {
+                        if (loadingOverlay) loadingOverlay.style.display = "none";
+                        videoEl.play().catch(() => {});
+                    }, { once: true });
+                    videoEl.style.display = "block";
+                    fallback.style.display = "none";
                     srcLabel.innerText = "Source: CAM 1.mp4";
                 }
-                else { videoEl.style.display = "none"; fallback.style.display = "flex"; srcLabel.innerText = "Source: SYNTHETIC MODE"; }
+                else {
+                    videoEl.style.display = "none";
+                    if (loadingOverlay) loadingOverlay.style.display = "none";
+                    fallback.style.display = "flex";
+                    srcLabel.innerText = "Source: SYNTHETIC MODE";
+                }
 
                 if (health.pipeline_status === "running") { setTimeout(fetchDashboardData, 5000); return; }
 
