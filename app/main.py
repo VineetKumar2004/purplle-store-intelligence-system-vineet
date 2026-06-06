@@ -32,7 +32,9 @@ from app.fallback_data import (
 
 _ON_VERCEL = bool(os.environ.get("VERCEL"))
 _GITHUB_VIDEO_URL = "https://raw.githubusercontent.com/VineetKumar2004/PURPLLE-STORE-INTELLIGENCE-SYSTEM/main/static/demo_video.mp4"
-_PUBLIC_VIDEO_URL = "https://raw.githubusercontent.com/VineetKumar2004/PURPLLE-STORE-INTELLIGENCE-SYSTEM/main/static/demo_video.mp4"
+# Vercel serves public/ directory files at the root path with proper
+# Content-Type and HTTP Range (206) support — critical for <video> streaming.
+_PUBLIC_VIDEO_URL = "/demo_video.mp4"
 
 app = FastAPI(title="Purplle Store Intelligence API", version="1.0")
 
